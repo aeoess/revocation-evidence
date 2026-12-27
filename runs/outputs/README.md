@@ -20,3 +20,4 @@ Run c (17 December 2026), regenerated the same way:
 All three runs, the current result:
 
 - `*.reader-2de417b.json`: the reader after astrogilda's deletion test, at commit 2de417b. Claim 3 now needs a signed witness head, which none of the runs has.
+- `*.reader-3600e8a.json` and `*.reader-3600e8a.no-keys.json`: the reader after pipavlo82's review (pull request #6), at commit 3600e8a, with the keys in `runs/keys/` supplied and with none. With them the results are the same as at 2de417b. Without them nothing is established.
