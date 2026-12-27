@@ -46,6 +46,18 @@ astrogilda deleted each part of every synthetic input in turn (agent-evidence-ve
 
 In run 3 the Bitcoin proof fixes the rows up to 906, the anchor row. The row after it, 907, rests on my word as the witness's operator. Signing a head now wouldn't show what the witness held on 17 December, so this needs a new run. The tables below are as first published.
 
+## Fourth re-read on 26 December: the keys came with the evidence
+
+The reader took every public key from the run folder, so a folder made with other keys read the same. Now each claim is established only when the person checking supplies the keys it rests on (pipavlo82's review of #6; the table is in README.md). With the keys pinned below (`runs/keys/`), the three runs read as before. Without any:
+
+| Claim | Run 3 (c) | Run 2 (b) | Run 1 (a) |
+|---|---|---|---|
+| revocation_issued | NOT_ESTABLISHED, was ESTABLISHED | NOT_ESTABLISHED | NOT_ESTABLISHED |
+| revocation_enforced | NOT_ESTABLISHED | NOT_ESTABLISHED, was ESTABLISHED | NOT_ESTABLISHED |
+| no_effect_after_revocation | NOT_ESTABLISHED | NOT_ESTABLISHED | NOT_ESTABLISHED |
+
+Run 3's signing time is reported apart: witness row 906, which no signed head covers, and the Bitcoin proof of the signed receipt, about 6.5 hours after T.
+
 ## Run 3: through the Band gate, with a witnessed T (`runs/2026-12-17-c/`)
 
 Umbrella 0.6.1 on the same phone, now in a band with the computer: manifests and revocations from the phone go to the computer's gate, which decides every call and signs its own log (Ed25519, hash-chained). The computer is my VPS's test band. The agent was a script acting as the AI through the band's MCP server; the gate calls it `Claude`, the phone's manifest `band-test`. The sink for claim 3 was a watcher on the VPS that posts a witness row for every file written in the one folder the manifest allowed. It reads the disk, not the gate, so it would also have seen a write that went around the gate.

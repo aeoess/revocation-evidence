@@ -22,7 +22,7 @@ def main(argv):
         print("note: no passkey on the phone, so claim 1 can't be established", file=sys.stderr)
     out = Path(argv[4])
     out.mkdir(parents=True, exist_ok=False)
-    (out / "receipts.jsonl").write_text(bundle["receipts"], encoding="utf-8")
+    (out / "receipts.jsonl").write_bytes(bundle["receipts"].encode("utf-8"))  # exact bytes: write_text makes LF CRLF on Windows
     (out / "receipt-public-key.txt").write_text(bundle["receipt_public_key"] + "\n")
     (out / "principal-passkey.txt").write_text((bundle.get("principal_passkey") or "") + "\n")
     (out / "witness.json").write_text(Path(argv[2]).read_text(encoding="utf-8"), encoding="utf-8")
@@ -32,7 +32,7 @@ def main(argv):
         "sink_basis": "not stated yet: set sink_independent to true only if the sink sees effects without going through the access layer, and say how here",
         "note": f"exported from Umbrella {bundle.get('app_version')} at {bundle.get('exported_at')}",
     }, indent=1) + "\n")
-    print(f"run folder written: {out}\nnow set sink_independent and sink_basis in {out / 'run.json'}: until then claim 3 isn't established")
+    print(f"run folder written: {out}\nnow set sink_independent and sink_basis in {out / 'run.json'}: until then claim 3 isn't established. The keys here came with the export: supply your own copies to read_umbrella.py")
 
 
 if __name__ == "__main__":

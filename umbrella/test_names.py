@@ -113,14 +113,15 @@ class Names(test_gaps.Gaps):
                     yield json.dumps(["@@"] + o[1:]).replace('"@@"', t, 1)
         for name in ("run.json", "witness.json", "witness-head.json", "receipts.jsonl", "gate-receipts.jsonl"):
             p = run / name
-            before = p.read_text()
+            exact = p.read_bytes()  # put back byte for byte: write_text makes LF CRLF on Windows (pipavlo82, #6)
+            before = exact.decode("utf-8")
             first, rest = (before.split("\n", 1) if name.endswith("l") else (before, ""))
             for text in doubled(json.loads(first)):
-                p.write_text(text + ("\n" + rest if name.endswith("l") else ""))
+                p.write_bytes((text + ("\n" + rest if name.endswith("l") else "")).encode("utf-8"))
                 with self.subTest(file=name, text=text[:60]):
                     self.refused(run)
                 done += 1
-            p.write_text(before)
+            p.write_bytes(exact)
         self.assertGreater(done, 30)
         self.judge(run)
 
