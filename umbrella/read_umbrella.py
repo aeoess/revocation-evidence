@@ -32,13 +32,20 @@ It checks the evidence itself, and only then hands check.py the facts it found:
                               couldn't have signed other rows up to the head without it showing.
                               The headers aren't checked against the chain here: compare block_hash on any explorer
 
-The phone's, the principal's and the gate's keys are read from the run folder and printed: a folder made with other keys
-would read the same, so compare them with copies published somewhere else.
+A run folder can carry any keys, so a claim is ESTABLISHED only when whoever runs this supplies every key it rests on:
+  - claim 1   --principal-key and --phone-key
+  - claim 2   --phone-key, and --gate-key when the gate decided
+  - claim 3   --witness-key and --phone-key (T, and the receipt the anchor row names, come from the phone's log)
+A key left out and a key that isn't the folder's get different findings (phone_key_not_supplied, phone_key_conflict).
+Neither hides a CONTRADICTED claim. check.py knows nothing about keys: derived_input is what the folder says, and
+judge() here is what holds a claim back.
 
-Needs `cryptography`. Run: python3 -I read_umbrella.py <run folder> [--witness-key <file>]
-The key file: 32 raw bytes, base64url. For altru.dev it's altru-witness-public-key.txt here. It can't be inside the run folder.
+Needs `cryptography`. Run: python3 -I read_umbrella.py <run folder> [--principal-key <file>] [--phone-key <file>]
+                                                       [--gate-key <file>] [--witness-key <file>]
+Each file holds one public key in base64url: SPKI for the principal's and the phone's (P-256), 32 raw bytes for the gate's
+and the witness's (Ed25519). For altru.dev they're the altru-*.txt files here. None can be inside the run folder.
 """
-import base64, datetime, hashlib, json, sys
+import base64, binascii, datetime, hashlib, json, sys
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -50,7 +57,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import strict_json  # noqa: E402
 from ots_proof import BadProof, read as read_ots  # noqa: E402
-from check import InvalidInput, _time, assess, looks_like  # noqa: E402
+from check import ESTABLISHED, NOT_ESTABLISHED, InvalidInput, _time, assess, looks_like  # noqa: E402
 
 ZERO = "0" * 64
 STATEMENT_FIELDS = {"v", "agent", "manifest_hash", "revoked_at", "receipt_seq", "receipt_hash", "scope"}
@@ -73,6 +80,65 @@ def key(text):
     if not isinstance(k, ec.EllipticCurvePublicKey) or k.curve.name != "secp256r1":
         raise Refused("not a P-256 public key")
     return k
+
+
+# Every key a run folder brings along, and the claims that rest on it. The witness's is handled in signed_head.
+FOLDER_KEYS = {"principal": "principal-passkey.txt", "phone": "receipt-public-key.txt", "gate": "gate-public-key.txt"}
+MATCH, NOT_SUPPLIED, CONFLICT = "match", "not supplied", "conflict"
+
+
+def supplied_key(role, text):
+    """The bytes of a key the person checking supplied. Refused when it isn't a key of the kind that role uses."""
+    text = text.strip()
+    try:
+        raw = base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)
+        if role == "gate":
+            ed25519.Ed25519PublicKey.from_public_bytes(raw)
+        else:
+            key(text)
+    except (Refused, ValueError, binascii.Error):
+        raise Refused(f"the supplied {role} key isn't {'an Ed25519 key (32 raw bytes' if role == 'gate' else 'a P-256 public key (SPKI'}, base64url)")
+    return raw
+
+
+def compare_keys(folder, supplied):
+    """{role: MATCH | NOT_SUPPLIED | CONFLICT} for each key this folder's evidence is read with."""
+    gated = (folder / "gate-receipts.jsonl").exists()
+    if supplied.get("gate") is not None and not gated:
+        raise Refused("a gate key was supplied, but this folder has no gate log (gate-receipts.jsonl)")
+    out = {}
+    for role, name in FOLDER_KEYS.items():
+        if role == "gate" and not gated:
+            continue
+        if supplied.get(role) is None:
+            out[role] = NOT_SUPPLIED
+        else:
+            out[role] = MATCH if supplied_key(role, supplied[role]) == b64url((folder / name).read_text().strip()) else CONFLICT
+    return out
+
+
+def hold_back(result, keys):
+    """`result` with every claim lowered to NOT_ESTABLISHED that rests on a key nobody checked, and a finding for each such
+    key. It only ever lowers: CONTRADICTED stays, because what a log shows against a claim is worth looking into."""
+    needs = {"revocation_issued": ("principal", "phone"), "revocation_enforced": ("phone", "gate"),
+             "no_effect_after_revocation": ("phone",)}  # its T and the receipt the anchor row names come from the phone's log
+    out = {}
+    for claim, got in result.items():
+        found = [f"{r}_key_{'conflict' if keys[r] == CONFLICT else 'not_supplied'}" for r in needs.get(claim, ()) if keys.get(r, MATCH) != MATCH]
+        out[claim] = {"status": NOT_ESTABLISHED if found and got["status"] == ESTABLISHED else got["status"],
+                      "findings": got["findings"] + found}
+    return out
+
+
+def judge(folder, supplied=None, facts=None):
+    """(result, case, notes) for one run folder. `supplied`: key texts by role (principal, phone, gate, witness), as the
+    person checking has them. This is the result to use; assess(build_case(...)) trusts the folder's own keys."""
+    supplied = supplied or {}
+    keys = compare_keys(folder, supplied)
+    if facts is not None:
+        facts["keys"] = keys
+    case, notes = build_case(folder, facts, supplied.get("witness"), keys)
+    return hold_back(assess(case), keys), case, notes
 
 
 def receipts(path, pub_text):
@@ -380,7 +446,9 @@ def signed_revocation(signed, rev, run, principal_text):
     return facts
 
 
-def build_case(folder, facts=None, witness_key=None):
+def build_case(folder, facts=None, witness_key=None, keys=None):
+    """(case for check.py, notes), read with the keys in the folder. It doesn't hold claims back for them: judge() does."""
+    keys = keys or {}
     run = strict_json.loads((folder / "run.json").read_text())
     notes = []
     log = receipts(folder / "receipts.jsonl", (folder / "receipt-public-key.txt").read_text())
@@ -427,13 +495,19 @@ def build_case(folder, facts=None, witness_key=None):
 
     for whose, name in (("phone's receipt", "receipt-public-key.txt"), ("principal's passkey", "principal-passkey.txt"), ("gate's", "gate-public-key.txt")):
         if (folder / name).exists() and (name != "gate-public-key.txt" or gate_file.exists()):
-            notes.append(f"the {whose} key came with this folder and wasn't checked against anything else: {(folder / name).read_text().strip()!a}. Compare it with a published copy")
+            text = (folder / name).read_text().strip()
+            state = keys.get(next(r for r, n in FOLDER_KEYS.items() if n == name), NOT_SUPPLIED)
+            if state == MATCH:
+                notes.append(f"the {whose} key in this folder is the one you supplied")
+            elif state == CONFLICT:
+                notes.append(f"the {whose} key in this folder is NOT the one you supplied: {text!a}. Someone else may have signed this, or one of the two copies is wrong: find out which")
+            else:
+                notes.append(f"the {whose} key came with this folder and wasn't checked against anything else: {text!a}. Compare it with a published copy")
 
     wrows = witness_rows(folder / "witness.json", notes)
     anchored = (signed[-1] if signed else rev)["hash"]
-    anchors = [w["t"] for w in wrows if w.get("kind") == "anchor" and w.get("ref") == anchored]
-    if facts is not None:
-        facts.update(anchored=anchored, t=t)
+    anchor_rows = [w for w in wrows if w.get("kind") == "anchor" and w.get("ref") == anchored]
+    anchors = [w["t"] for w in anchor_rows]
     revocation["time_witnessed"] = bool(anchors)
     if anchors:
         revocation["witnessed_at"] = min(anchors)  # the first time it was seen; the witness's clock, like the sink rows
@@ -454,6 +528,8 @@ def build_case(folder, facts=None, witness_key=None):
     sink_rows = [{"n": w["n"], "time": w["t"], "kind": "effect" if w["kind"] == "effect" else "heartbeat",
                   **({"agent": w.get("agent") or None} if w["kind"] == "effect" else {})} for w in wrows]
     head_n = signed_head(folder, notes, t, witness_key)
+    if facts is not None:
+        facts.update(anchored=anchored, t=t, anchor=min(anchor_rows, key=lambda w: w["t"]) if anchor_rows else None, head_n=head_n)
     who = run.get("witness_agent", agent)
     notes.append(f"the agent judged is {agent!a} in the phone's log and {who!a} in the witness's"
                  + (f", {run['gate_agent']!a} at the gate" if gate_file.exists() else "")
@@ -522,19 +598,34 @@ def bitcoin_bound(folder, anchored, t):
     return out
 
 
+def time_evidence(facts, bound):
+    """What bounds when the revocation was signed, whoever signed it. Each bound is from above only."""
+    row, at = facts["anchor"], _time(facts["t"], "T")
+    witness = None if row is None else {
+        "row": row["n"], "time": row["t"], "after_t_seconds": round((_time(row["t"], "t") - at).total_seconds()),
+        "receipt_sha256": facts["anchored"], "under_a_checked_head": facts["head_n"] is not None and row["n"] <= facts["head_n"]}
+    bitcoin = None if bound is None or "block" not in bound else {k: bound[k] for k in ("block", "header_time", "after_t_seconds")}
+    return {"stated_t": facts["t"], "witness": witness, "bitcoin": bitcoin}
+
+
+OPTIONS = {"--principal-key": "principal", "--phone-key": "phone", "--gate-key": "gate", "--witness-key": "witness"}
+
+
 def main(argv):
-    if len(argv) not in (2, 4) or (len(argv) == 4 and argv[2] != "--witness-key"):
-        raise SystemExit("usage: read_umbrella.py <run folder> [--witness-key <file>]")
+    names = argv[2::2]
+    if len(argv) < 2 or len(argv) % 2 or argv[1].startswith("--") or len(set(names)) != len(names) or any(n not in OPTIONS for n in names):
+        raise SystemExit("usage: read_umbrella.py <run folder> " + " ".join(f"[{o} <file>]" for o in OPTIONS))
+    folder = Path(argv[1])
     try:
+        supplied = {}
+        for name, file in zip(names, argv[3::2]):
+            if folder.resolve() in Path(file).resolve().parents:
+                raise Refused(f"the {OPTIONS[name]} key is inside the run folder: use a copy from somewhere else")
+            supplied[OPTIONS[name]] = Path(file).read_text()
         facts = {}
-        witness_key = None
-        if len(argv) == 4:
-            if Path(argv[1]).resolve() in Path(argv[3]).resolve().parents:
-                raise Refused("the witness's key is inside the run folder: use a copy from somewhere else")
-            witness_key = Path(argv[3]).read_text()
-        case, notes = build_case(Path(argv[1]), facts, witness_key)
-        result = assess(case)
-        bound = bitcoin_bound(Path(argv[1]), facts["anchored"], facts["t"])
+        result, case, notes = judge(folder, supplied, facts)
+        bound = bitcoin_bound(folder, facts["anchored"], facts["t"])
+        times = time_evidence(facts, bound)
     except (Refused, InvalidInput) as e:
         print(json.dumps({"refused": str(e)}, indent=1))
         raise SystemExit(2)
@@ -546,7 +637,8 @@ def main(argv):
     extra = {} if bound is None else {"bitcoin_bound": bound}
     if bound is not None:
         notes.append("bitcoin_bound: Bitcoin block headers are pinned in ots/; this reader checks the proofs reach them, not that they're in the chain (compare block_hash on any explorer). A header's time can be off by about two hours. It's an upper bound only and isn't used by check.py: claim 1 is still judged on the witness's clock")
-    print(json.dumps({"result": result, **extra, "derived_input": case, "limits": notes + [
+    witness = "no signed head" if not (folder / "witness-head.json").exists() else MATCH if "witness" in supplied else NOT_SUPPLIED
+    print(json.dumps({"result": result, "keys": {**facts["keys"], "witness": witness}, "time_evidence": times, **extra, "derived_input": case, "limits": notes + [
         "the receipts are signed by the enforcement point itself (the phone), not by an independent party",
         "times come from the phone's clock and the witness server's clock; clock_skew_seconds bounds what is judged near T",
         "T is the phone's own claim; an anchor row bounds the signing from above only, and only against the phone, not the witness's operator",

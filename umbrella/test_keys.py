@@ -80,9 +80,11 @@ class Keys(unittest.TestCase):
 
     def test_the_command_takes_the_key_from_outside_the_folder_only(self):
         run = self.copy(SAMPLES / "r0-signed-and-enforced")
-        code, out = self.cli(run, "--witness-key", KEY_FILE)
+        phone = run.parent / "phone.txt"  # claim 3 needs the phone's key too: T comes from its log
+        shutil.copy(run / "receipt-public-key.txt", phone)
+        code, out = self.cli(run, "--witness-key", KEY_FILE, "--phone-key", phone)
         self.assertEqual((0, ESTABLISHED), (code, json.loads(out)["result"]["no_effect_after_revocation"]["status"]))
-        code, out = self.cli(run)
+        code, out = self.cli(run, "--phone-key", phone)
         self.assertEqual((0, NOT_ESTABLISHED), (code, json.loads(out)["result"]["no_effect_after_revocation"]["status"]))
         link = run.parent / "outside.txt"
         link.symlink_to(run / "witness-public-key.txt")

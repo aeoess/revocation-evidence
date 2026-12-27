@@ -1,0 +1,2 @@
+# Signed logs are checked byte for byte: git must not change line ends on any system.
+* -text
