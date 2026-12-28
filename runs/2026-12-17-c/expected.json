@@ -1,1 +1,1 @@
-{"revocation_issued":{"status":"ESTABLISHED","findings":[]},"revocation_enforced":{"status":"NOT_ESTABLISHED","findings":["open_session_not_tested"]},"no_effect_after_revocation":{"status":"NOT_ESTABLISHED","findings":["sink_head_not_signed"]}}
+{"revocation_issued":{"status":"NOT_ESTABLISHED","findings":["anchor_row_not_under_signed_head"]},"revocation_enforced":{"status":"NOT_ESTABLISHED","findings":["open_session_not_tested"]},"no_effect_after_revocation":{"status":"NOT_ESTABLISHED","findings":["sink_head_not_signed"]}}

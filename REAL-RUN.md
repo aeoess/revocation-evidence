@@ -59,6 +59,18 @@ pipavlo82's review of pull request #6: each claim should need a trusted copy of 
 
 Claim 3 is NOT_ESTABLISHED for all three either way.
 
+## Re-read on 27 December: the row that dates the signing wasn't checked
+
+pipavlo82's comparison of witness keys (pull request #8) showed that with the witness's key left out, claim 1 still took its time from the witness's row. Anyone holding the folder could have written that row: on a copy of sample R0 without it, a made-up row brought claim 1 back to ESTABLISHED. The row now has to be under a head checked with the witness's key. Run 3's isn't, because the witness didn't sign its head yet:
+
+| Claim | Run 3 (c) | Run 2 (b) | Run 1 (a) |
+|---|---|---|---|
+| revocation_issued, with the keys | NOT_ESTABLISHED (`anchor_row_not_under_signed_head`), was ESTABLISHED | unchanged | unchanged |
+
+What still bounds run 3's signing without trusting the folder or me is the Bitcoin proof, about 6.5 h after T. The reader reports it (`bitcoin_bound`), but claim 1 doesn't use it. That was an open question; pipavlo82 answered it on 28 December (pull request #9): it shouldn't. The proof shows the signed revocation existed by block 980615, not that signing came before an action in those 6.5 hours. "Issued by the Bitcoin bound" could be a separate claim later, with the delay shown.
+
+The same goes for effects: an effect after T isn't called `effect_after_revocation` on the strength of a row nobody checked. It's `effect_not_orderable`. Run 3 has no effect after T, so its results don't change. The tables below are as first published.
+
 ## Run 3: through the Band gate, with a witnessed T (`runs/2026-12-17-c/`)
 
 Umbrella 0.6.1 on the same phone, now in a band with the computer: manifests and revocations from the phone go to the computer's gate, which decides every call and signs its own log (Ed25519, hash-chained). The computer is my VPS's test band. The agent was a script acting as the AI through the band's MCP server; the gate calls it `Claude`, the phone's manifest `band-test`. The sink for claim 3 was a watcher on the VPS that posts a witness row for every file written in the one folder the manifest allowed. It reads the disk, not the gate, so it would also have seen a write that went around the gate.

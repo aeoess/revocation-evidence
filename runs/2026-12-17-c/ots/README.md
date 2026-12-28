@@ -20,4 +20,4 @@ header is in the chain at that height: compare its `block_hash` with block 98061
 
 What this adds: the bound on when the revocation was signed no longer depends on me as the witness's operator,
 only on Bitcoin. It's an upper bound only, and a loose one here (hours, not seconds); a block's header time
-can itself be off by up to about two hours. `check.py` doesn't use it: claim 1 is still judged on the witness's clock.
+can itself be off by up to about two hours. `check.py` doesn't use it: claim 1 still needs a witness row under a head checked with the witness's key.

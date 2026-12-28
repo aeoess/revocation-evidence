@@ -37,7 +37,8 @@ A run folder can carry any keys, so a claim is ESTABLISHED only when whoever run
   - claim 2   --phone-key, and --gate-key when the gate decided
   - claim 3   --witness-key and --phone-key (T, and the receipt the anchor row names, come from the phone's log)
 A key left out and a key that isn't the folder's get different findings (phone_key_not_supplied, phone_key_conflict).
-Neither hides a CONTRADICTED claim. check.py knows nothing about keys: derived_input is what the folder says, and
+Neither hides a CONTRADICTED claim. The witness's key is different, because it also dates the signing: without it an
+effect after T can't be ordered against the signing, so claim 3 reads effect_not_orderable instead. check.py knows nothing about keys: derived_input is what the folder says, and
 judge() here is what holds a claim back.
 
 Needs `cryptography`. Run: python3 -I read_umbrella.py <run folder> [--principal-key <file>] [--phone-key <file>]
@@ -130,15 +131,38 @@ def hold_back(result, keys):
     return out
 
 
+def hold_back_time(result, facts, head_present, key_supplied):
+    """`result` with claims 1 and 3 lowered when the witness row that bounds the signing isn't under a head checked with the
+    witness's key: anyone holding the folder could have written that row. No row at all is check.py's time_not_witnessed;
+    claim 3 without a checked head already has sink_head_not_signed. Such a row can't order effects either: one after T is
+    effect_not_orderable, as with no row, so a claim 3 CONTRADICTED only by that order is NOT_ESTABLISHED. It never
+    establishes a claim."""
+    row, head_n = facts["anchor"], facts["head_n"]
+    if row is None or (head_n is not None and row["n"] <= head_n):
+        return result
+    why = "witness_key_not_supplied" if head_present and not key_supplied else "anchor_row_not_under_signed_head"
+    out = dict(result)
+    for claim in ("revocation_issued",) + (("no_effect_after_revocation",) if head_n is not None else ()):
+        got = result[claim]
+        out[claim] = {"status": NOT_ESTABLISHED if got["status"] == ESTABLISHED else got["status"], "findings": got["findings"] + [why]}
+    effects = out["no_effect_after_revocation"]
+    if "effect_after_revocation" in effects["findings"]:  # the only thing check.py calls claim 3 CONTRADICTED for
+        found = ["effect_not_orderable" if f == "effect_after_revocation" else f for f in effects["findings"]]
+        out["no_effect_after_revocation"] = {"status": NOT_ESTABLISHED, "findings": list(dict.fromkeys(found))}
+    return out
+
+
 def judge(folder, supplied=None, facts=None):
     """(result, case, notes) for one run folder. `supplied`: key texts by role (principal, phone, gate, witness), as the
     person checking has them. This is the result to use; assess(build_case(...)) trusts the folder's own keys."""
     supplied = supplied or {}
     keys = compare_keys(folder, supplied)
-    if facts is not None:
-        facts["keys"] = keys
-    case, notes = build_case(folder, facts, supplied.get("witness"), keys)
-    return hold_back(assess(case), keys), case, notes
+    facts = {} if facts is None else facts
+    facts["keys"] = keys
+    witness_key = supplied.get("witness")
+    case, notes = build_case(folder, facts, witness_key, keys)
+    result = hold_back_time(assess(case), facts, (folder / "witness-head.json").exists(), witness_key is not None)
+    return hold_back(result, keys), case, notes
 
 
 def receipts(path, pub_text):
@@ -383,10 +407,10 @@ def signed_head(folder, notes, t, witness_key=None):
     if not head_file.exists():
         if key_file.exists():
             raise Refused("witness-public-key.txt is here but witness-head.json is missing")
-        notes.append("the witness's head isn't signed (no witness-head.json): rows could have been dropped and the rest chained again, so claim 3 isn't established")
+        notes.append("the witness's head isn't signed (no witness-head.json): rows could have been written, changed or dropped and the rest chained again, so claims 1 and 3 aren't established")
         return None
     if witness_key is None:
-        notes.append("the witness's head is signed, but nobody supplied the witness's key (--witness-key): a key that comes with the evidence shows only that whoever made this folder signed it, so claim 3 isn't established")
+        notes.append("the witness's head is signed, but nobody supplied the witness's key (--witness-key): a key that comes with the evidence shows only that whoever made this folder signed it, so claims 1 and 3 aren't established")
         if not key_file.exists():
             return None
     outer = strict_json.loads(head_file.read_text(encoding="utf-8"))
@@ -636,7 +660,7 @@ def main(argv):
         raise SystemExit(2)
     extra = {} if bound is None else {"bitcoin_bound": bound}
     if bound is not None:
-        notes.append("bitcoin_bound: Bitcoin block headers are pinned in ots/; this reader checks the proofs reach them, not that they're in the chain (compare block_hash on any explorer). A header's time can be off by about two hours. It's an upper bound only and isn't used by check.py: claim 1 is still judged on the witness's clock")
+        notes.append("bitcoin_bound: Bitcoin block headers are pinned in ots/; this reader checks the proofs reach them, not that they're in the chain (compare block_hash on any explorer). A header's time can be off by about two hours. It's an upper bound only and isn't used by check.py: claim 1 still needs a witness row under a head checked with the witness's key")
     witness = "no signed head" if not (folder / "witness-head.json").exists() else MATCH if "witness" in supplied else NOT_SUPPLIED
     print(json.dumps({"result": result, "keys": {**facts["keys"], "witness": witness}, "time_evidence": times, **extra, "derived_input": case, "limits": notes + [
         "the receipts are signed by the enforcement point itself (the phone), not by an independent party",
