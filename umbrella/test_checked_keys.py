@@ -68,7 +68,7 @@ class CheckedKeys(unittest.TestCase):
     def test_without_keys_nothing_is_established(self):
         got, _, _ = judge(R0)
         self.assertEqual([NOT_ESTABLISHED] * 3, statuses(got))
-        self.assertEqual(["principal_key_not_supplied", "phone_key_not_supplied"], got[ISSUED]["findings"])
+        self.assertEqual(["witness_key_not_supplied", "principal_key_not_supplied", "phone_key_not_supplied"], got[ISSUED]["findings"])
         self.assertEqual(["phone_key_not_supplied"], got[ENFORCED]["findings"])
         self.assertEqual(["sink_head_not_signed", "phone_key_not_supplied"], got[NO_EFFECT]["findings"])
 
@@ -93,7 +93,7 @@ class CheckedKeys(unittest.TestCase):
             with self.subTest(found):
                 got, _, _ = judge(RUN_C, {**keys, "gate": gate})
                 self.assertEqual(["open_session_not_tested"] + found, got[ENFORCED]["findings"])
-                self.assertEqual((ESTABLISHED, []), (got[ISSUED]["status"], got[ISSUED]["findings"]))
+                self.assertEqual((NOT_ESTABLISHED, ["anchor_row_not_under_signed_head"]), (got[ISSUED]["status"], got[ISSUED]["findings"]))
 
     def test_a_missing_gate_key_lowers_an_established_claim_2(self):
         # No run has claim 2 established at a gate yet, so the rule is tested on its own.
