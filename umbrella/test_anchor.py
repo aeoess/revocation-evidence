@@ -79,9 +79,38 @@ class Anchor(unittest.TestCase):
         for claim in (ISSUED, NO_EFFECT):
             self.assertEqual({"status": NOT_ESTABLISHED, "findings": [NO_HEAD]}, got[claim])
 
-    def test_an_effect_after_the_revocation_still_shows(self):
+    # pipavlo82's rule (pull request #9): between T and the first bound somebody checked, an effect can't be ordered
+    def test_control_an_effect_past_a_checked_anchor_row_contradicts_claim_3(self):
+        got = judge(R5, own_keys(R5))[0][NO_EFFECT]
+        self.assertEqual((CONTRADICTED, True), (got["status"], "effect_after_revocation" in got["findings"]))
+
+    def test_without_the_witnesss_key_an_effect_after_t_cant_be_ordered_but_still_shows(self):
         got = judge(R5, {**own_keys(R5), "witness": None})[0]
-        self.assertEqual((CONTRADICTED, NOT_ESTABLISHED), (got[NO_EFFECT]["status"], got[ISSUED]["status"]))
+        self.assertEqual([NOT_ESTABLISHED] * 2, [got[ISSUED]["status"], got[NO_EFFECT]["status"]])
+        self.assertIn("effect_not_orderable", got[NO_EFFECT]["findings"])
+        self.assertNotIn("effect_after_revocation", got[NO_EFFECT]["findings"])
+
+    def test_an_effect_in_run_c_before_the_bitcoin_block_cant_be_ordered(self):
+        # An hour after T, five and a half before block 980615, and past row 906, which no signed head covers.
+        run = Path(tempfile.mkdtemp()) / "run"
+        self.addCleanup(shutil.rmtree, run.parent)
+        shutil.copytree(RUN_C, run)
+        rows = json.loads((run / "witness.json").read_text())["rows"]
+        last = json.loads(rows[-1]["line"])
+        rows.append({"line": compact({**last, "n": last["n"] + 1, "t": "2026-12-17T20:36:00.000Z", "kind": "effect",
+                                      "agent": json.loads((run / "run.json").read_text())["witness_agent"],
+                                      "action": "made up", "prev": sha(rows[-1]["line"].encode())})})
+        (run / "witness.json").write_text(json.dumps({"rows": rows, "head": {"n": last["n"] + 1, "hash": sha(rows[-1]["line"].encode())}}))
+        self.assertEqual(CONTRADICTED, assess(build_case(run)[0])[NO_EFFECT]["status"])  # what it read as before
+        self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["effect_not_orderable", "sink_head_not_signed"]},
+                         judge(run, own_keys(RUN_C))[0][NO_EFFECT])
+
+    def test_an_effect_past_an_anchor_row_the_head_doesnt_cover_cant_be_ordered(self):
+        run, keys = self.rewrite(R5, lambda rows: rows, head=1)
+        got = judge(run, keys)[0][NO_EFFECT]
+        self.assertEqual(NOT_ESTABLISHED, got["status"])
+        self.assertIn("effect_not_orderable", got["findings"])
+        self.assertIn(NO_HEAD, got["findings"])
 
     def test_run_c_has_no_signed_head_so_its_row_906_isnt_enough(self):
         self.assertEqual({"status": NOT_ESTABLISHED, "findings": [NO_HEAD]}, judge(RUN_C, own_keys(RUN_C))[0][ISSUED])

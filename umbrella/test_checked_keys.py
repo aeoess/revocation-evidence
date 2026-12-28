@@ -123,8 +123,10 @@ class CheckedKeys(unittest.TestCase):
         self.assertEqual(9 + 9 + 9 + 27, tried)
 
     def test_an_effect_after_the_revocation_still_shows_without_any_key(self):
+        # It shows, but can't be ordered: the row that dates the signing needs the witness's key (test_anchor.py).
         got, _, _ = judge(R5)
-        self.assertEqual(CONTRADICTED, got[NO_EFFECT]["status"])
+        self.assertEqual(NOT_ESTABLISHED, got[NO_EFFECT]["status"])
+        self.assertIn("effect_not_orderable", got[NO_EFFECT]["findings"])
         self.assertIn("phone_key_not_supplied", got[NO_EFFECT]["findings"])
 
     # Forgeries

@@ -37,7 +37,8 @@ A run folder can carry any keys, so a claim is ESTABLISHED only when whoever run
   - claim 2   --phone-key, and --gate-key when the gate decided
   - claim 3   --witness-key and --phone-key (T, and the receipt the anchor row names, come from the phone's log)
 A key left out and a key that isn't the folder's get different findings (phone_key_not_supplied, phone_key_conflict).
-Neither hides a CONTRADICTED claim. check.py knows nothing about keys: derived_input is what the folder says, and
+Neither hides a CONTRADICTED claim. The witness's key is different, because it also dates the signing: without it an
+effect after T can't be ordered against the signing, so claim 3 reads effect_not_orderable instead. check.py knows nothing about keys: derived_input is what the folder says, and
 judge() here is what holds a claim back.
 
 Needs `cryptography`. Run: python3 -I read_umbrella.py <run folder> [--principal-key <file>] [--phone-key <file>]
@@ -132,8 +133,10 @@ def hold_back(result, keys):
 
 def hold_back_time(result, facts, head_present, key_supplied):
     """`result` with claims 1 and 3 lowered when the witness row that bounds the signing isn't under a head checked with the
-    witness's key: anyone holding the folder could have written that row. It only lowers, like hold_back. No row at all is
-    check.py's time_not_witnessed; claim 3 without a checked head already has sink_head_not_signed."""
+    witness's key: anyone holding the folder could have written that row. No row at all is check.py's time_not_witnessed;
+    claim 3 without a checked head already has sink_head_not_signed. Such a row can't order effects either: one after T is
+    effect_not_orderable, as with no row, so a claim 3 CONTRADICTED only by that order is NOT_ESTABLISHED. It never
+    establishes a claim."""
     row, head_n = facts["anchor"], facts["head_n"]
     if row is None or (head_n is not None and row["n"] <= head_n):
         return result
@@ -142,6 +145,10 @@ def hold_back_time(result, facts, head_present, key_supplied):
     for claim in ("revocation_issued",) + (("no_effect_after_revocation",) if head_n is not None else ()):
         got = result[claim]
         out[claim] = {"status": NOT_ESTABLISHED if got["status"] == ESTABLISHED else got["status"], "findings": got["findings"] + [why]}
+    effects = out["no_effect_after_revocation"]
+    if "effect_after_revocation" in effects["findings"]:  # the only thing check.py calls claim 3 CONTRADICTED for
+        found = ["effect_not_orderable" if f == "effect_after_revocation" else f for f in effects["findings"]]
+        out["no_effect_after_revocation"] = {"status": NOT_ESTABLISHED, "findings": list(dict.fromkeys(found))}
     return out
 
 

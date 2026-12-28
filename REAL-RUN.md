@@ -67,7 +67,9 @@ pipavlo82's comparison of witness keys (pull request #8) showed that with the wi
 |---|---|---|---|
 | revocation_issued, with the keys | NOT_ESTABLISHED (`anchor_row_not_under_signed_head`), was ESTABLISHED | unchanged | unchanged |
 
-What still bounds run 3's signing without trusting the folder or me is the Bitcoin proof, about 6.5 h after T. The reader reports it (`bitcoin_bound`), but claim 1 doesn't use it. Whether it should is an open question. The tables below are as first published.
+What still bounds run 3's signing without trusting the folder or me is the Bitcoin proof, about 6.5 h after T. The reader reports it (`bitcoin_bound`), but claim 1 doesn't use it. That was an open question; pipavlo82 answered it on 28 December (pull request #9): it shouldn't. The proof shows the signed revocation existed by block 980615, not that signing came before an action in those 6.5 hours. "Issued by the Bitcoin bound" could be a separate claim later, with the delay shown.
+
+The same goes for effects: an effect after T isn't called `effect_after_revocation` on the strength of a row nobody checked. It's `effect_not_orderable`. Run 3 has no effect after T, so its results don't change. The tables below are as first published.
 
 ## Run 3: through the Band gate, with a witnessed T (`runs/2026-12-17-c/`)
 
