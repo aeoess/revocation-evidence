@@ -63,7 +63,7 @@ class Statement(Folder):
         (run / "receipt-public-key.txt").write_text(public(phone))
         (run / "principal-passkey.txt").write_text(public(passkey))
         witness = self.rows(run, lambda rows: [{**r, "ref": anchored} if r["kind"] == "anchor" else r for r in rows])
-        return run, {"principal": public(passkey), "phone": public(phone), "witness": witness}
+        return run, {"principal": public(passkey), "phone": public(phone), "witness": witness, "sink_independent": True}
 
     def claim_1(self, **changes):
         got = judge(*self.signed(**changes))[0]

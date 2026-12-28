@@ -27,7 +27,13 @@ RANK = {CONTRADICTED: 0, NOT_ESTABLISHED: 1, ESTABLISHED: 2}
 def own_keys(run):
     """The keys in the folder, as if the person checking had the same ones from somewhere else."""
     keys = {r: (run / n).read_text() for r, n in FOLDER_KEYS.items() if (run / n).exists()}
+    keys.update(confirmed(run))
     return {**keys, "witness": WITNESS.read_text()} if run.parent.name == "samples" else keys
+
+
+def confirmed(run):
+    """What run.json says that the person checking has to confirm, confirmed."""
+    return {"witness_agent": json.loads((run / "run.json").read_text())["witness_agent"], "sink_independent": True}
 
 
 def another(role):
@@ -56,7 +62,7 @@ class CheckedKeys(unittest.TestCase):
         for f in folders:
             with self.subTest(f.name):
                 keys = own_keys(f) if f.parent.name == "samples" else \
-                    {r: (HERE / n).read_text() for r, n in ALTRU.items() if r != "gate" or (f / "gate-receipts.jsonl").exists()}
+                    {r: (HERE / n).read_text() for r, n in ALTRU.items() if r != "gate" or (f / "gate-receipts.jsonl").exists()} | confirmed(f)
                 self.assertEqual(json.loads((f / "expected.json").read_text()), judge(f, keys)[0])
 
     def test_the_published_key_files_are_the_ones_pinned_in_real_run_md(self):
@@ -70,7 +76,7 @@ class CheckedKeys(unittest.TestCase):
         self.assertEqual([NOT_ESTABLISHED] * 3, statuses(got))
         self.assertEqual(["witness_key_not_supplied", "principal_key_not_supplied", "phone_key_not_supplied"], got[ISSUED]["findings"])
         self.assertEqual(["phone_key_not_supplied"], got[ENFORCED]["findings"])
-        self.assertEqual(["sink_head_not_signed", "phone_key_not_supplied"], got[NO_EFFECT]["findings"])
+        self.assertEqual(["sink_head_not_signed", "sink_independence_not_confirmed", "phone_key_not_supplied"], got[NO_EFFECT]["findings"])
 
     def test_the_principals_key_bears_on_claim_1_only(self):
         for principal, why in ((None, "principal_key_not_supplied"), (another("principal"), "principal_key_conflict")):
@@ -113,7 +119,7 @@ class CheckedKeys(unittest.TestCase):
             roles = [r for r in FOLDER_KEYS if r in full]
             choices = [[full[r], None, b64(b"\x01" + bytes(31)) if r == "gate" else another(r) if run != R5 else (R0 / FOLDER_KEYS[r]).read_text()] for r in roles]
             for pick in itertools.product(*choices):
-                got, _, _ = judge(run, {**dict(zip(roles, pick)), "witness": full.get("witness")})
+                got, _, _ = judge(run, {**full, **dict(zip(roles, pick))})
                 tried += 1
                 for c in plain:
                     with self.subTest(run=run.name, claim=c, pick=[p and p[:8] for p in pick]):
@@ -162,7 +168,7 @@ class CheckedKeys(unittest.TestCase):
         # With the folder's own phone key trusted, the effect now comes before T and claim 3 reads as established.
         self.assertEqual(ESTABLISHED, assess(build_case(run, witness_key=witness)[0])[NO_EFFECT]["status"])
         for phone, why in ((None, "phone_key_not_supplied"), ((R5 / "receipt-public-key.txt").read_text(), "phone_key_conflict")):
-            got = judge(run, {"witness": witness, "phone": phone})[0][NO_EFFECT]
+            got = judge(run, {**confirmed(run), "witness": witness, "phone": phone})[0][NO_EFFECT]
             self.assertEqual((NOT_ESTABLISHED, [why]), (got["status"], got["findings"]))
 
     # What a supplied key has to be
@@ -186,7 +192,7 @@ class CheckedKeys(unittest.TestCase):
         keys = {r: run.parent / f"{r}.txt" for r in ("principal", "phone")}
         for r, p in keys.items():
             shutil.copy(run / FOLDER_KEYS[r], p)
-        args = [("--witness-key", WITNESS), ("--phone-key", keys["phone"]), ("--principal-key", keys["principal"])]
+        args = [("--witness-key", WITNESS), ("--phone-key", keys["phone"]), ("--principal-key", keys["principal"]), ("--sink-independent", "yes")]
         for order in (args, args[::-1]):
             code, out = self.cli(run, *itertools.chain(*order))
             self.assertEqual((0, [ESTABLISHED] * 3), (code, statuses(json.loads(out)["result"])))

@@ -82,7 +82,7 @@ class Keys(unittest.TestCase):
         run = self.copy(SAMPLES / "r0-signed-and-enforced")
         phone = run.parent / "phone.txt"  # claim 3 needs the phone's key too: T comes from its log
         shutil.copy(run / "receipt-public-key.txt", phone)
-        code, out = self.cli(run, "--witness-key", KEY_FILE, "--phone-key", phone)
+        code, out = self.cli(run, "--witness-key", KEY_FILE, "--phone-key", phone, "--sink-independent", "yes")
         self.assertEqual((0, ESTABLISHED), (code, json.loads(out)["result"]["no_effect_after_revocation"]["status"]))
         code, out = self.cli(run, "--phone-key", phone)
         self.assertEqual((0, NOT_ESTABLISHED), (code, json.loads(out)["result"]["no_effect_after_revocation"]["status"]))
