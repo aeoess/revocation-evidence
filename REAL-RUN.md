@@ -46,6 +46,19 @@ astrogilda deleted each part of every synthetic input in turn (agent-evidence-ve
 
 In run 3 the Bitcoin proof fixes the rows up to 906, the anchor row. The row after it, 907, rests on my word as the witness's operator. Signing a head now wouldn't show what the witness held on 17 December, so this needs a new run. The tables below are as first published.
 
+## Re-read on 26 December: a key that comes with the evidence proves nothing
+
+pipavlo82's review of pull request #6: each claim should need a trusted copy of every key it rests on. The reader took the phone's, the principal's and the gate's keys from the run's own folder. It now needs them from the person checking, or the claim is NOT_ESTABLISHED (`phone_key_not_supplied`, or `phone_key_conflict` when the copies differ). With the keys pinned below supplied, the three results are the same as before. Without them, run 3's claim 1 and run 2's claim 2 are no longer established:
+
+| Claim | Run 3 (c) | Run 2 (b) | Run 1 (a) |
+|---|---|---|---|
+| revocation_issued, with the keys | ESTABLISHED | NOT_ESTABLISHED | NOT_ESTABLISHED |
+| revocation_issued, without | NOT_ESTABLISHED | NOT_ESTABLISHED | NOT_ESTABLISHED |
+| revocation_enforced, with the keys | NOT_ESTABLISHED | ESTABLISHED | NOT_ESTABLISHED |
+| revocation_enforced, without | NOT_ESTABLISHED | NOT_ESTABLISHED | NOT_ESTABLISHED |
+
+Claim 3 is NOT_ESTABLISHED for all three either way.
+
 ## Run 3: through the Band gate, with a witnessed T (`runs/2026-12-17-c/`)
 
 Umbrella 0.6.1 on the same phone, now in a band with the computer: manifests and revocations from the phone go to the computer's gate, which decides every call and signs its own log (Ed25519, hash-chained). The computer is my VPS's test band. The agent was a script acting as the AI through the band's MCP server; the gate calls it `Claude`, the phone's manifest `band-test`. The sink for claim 3 was a watcher on the VPS that posts a witness row for every file written in the one folder the manifest allowed. It reads the disk, not the gate, so it would also have seen a write that went around the gate.
