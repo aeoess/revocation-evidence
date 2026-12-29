@@ -1465,7 +1465,7 @@
  },
  {
   "id": "R17-effect-after-the-signed-head",
-  "setup": "as R5, but the signed head is row 2: the agent's effect in row 3 isn't covered by it and still contradicts the claim",
+  "setup": "as R5, but the signed head is row 2: the agent's effect in row 3 isn't covered by it, so it's a finding of its own and doesn't contradict the claim (pipavlo82, #10)",
   "input": {
    "agent": "agent-a",
    "clock_skew_seconds": 5,
@@ -1535,9 +1535,9 @@
     "findings": []
    },
    "no_effect_after_revocation": {
-    "status": "CONTRADICTED",
+    "status": "NOT_ESTABLISHED",
     "findings": [
-     "effect_after_revocation",
+     "effect_outside_signed_head",
      "sink_not_shown_live_across_revocation"
     ]
    }

@@ -13,7 +13,8 @@ against the signing, nor can a sink with no effects be shown live after it (clai
 than the skew contradicts T or the clocks, so neither claim is established from it. Nothing here bounds the signing from below: a statement dated later than it was signed isn't caught.
 The sink's rows are numbered from 1 and come with a head, the number of the last row the sink's keeper signed for. A row
 missing up to the head is refused. Without a signed head claim 3 isn't established, and only rows up to the head show the
-sink live, because rows removed after it can't be seen. An effect after the head still counts. The attempts come with their
+sink live, because rows removed after it can't be seen. An effect past the signed head is a finding of its own
+(effect_outside_signed_head) and doesn't contradict claim 3: nobody signed that row, so anyone holding the log could have written it. The attempts come with their
 count, so one left out is refused.
 Inputs are assertions about evidence, not the evidence itself: this checks the claim logic, not signatures.
 Run: python3 -I check.py
@@ -176,7 +177,7 @@ def assess(case):
     # bound the signing could follow the sink's last row, so silence after T proves nothing (R13).
     live_from = max(t + skew, witnessed_at) if witnessed_at is not None else t + skew
     before = after_live = False
-    effect_after = effect_in_skew = effect_unordered = False
+    effect_after = effect_in_skew = effect_unordered = effect_unsigned = False
     agent_seen = unnamed = lookalike = False
     for i, r in enumerate(rows):
         if not isinstance(r, dict) or r.get("kind") not in ("effect", "heartbeat"):
@@ -200,11 +201,16 @@ def assess(case):
             if at <= t + skew:
                 effect_in_skew = True
             elif witnessed_at is not None and at > witnessed_at:
-                effect_after = True
+                if head_signed and r["n"] <= head_n:
+                    effect_after = True
+                else:  # nobody signed this row, so it can't count against the claim, or for it
+                    effect_unsigned = True
             else:
                 effect_unordered = True
     if effect_after:
         f3.append("effect_after_revocation")
+    if effect_unsigned:
+        f3.append("effect_outside_signed_head")
     if effect_unordered:
         f3.append("effect_not_orderable")
     if effect_in_skew:

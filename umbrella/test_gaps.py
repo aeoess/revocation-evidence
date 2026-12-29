@@ -246,7 +246,8 @@ class Gaps(unittest.TestCase):
 
     def test_an_effect_dropped_and_chained_again_passes_no_longer(self):
         run = self.witness(self.with_effect, signed=False)
-        self.assertEqual(CONTRADICTED, self.judge(run)[0]["no_effect_after_revocation"]["status"])
+        self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["effect_outside_signed_head", "sink_head_not_signed"]},
+                         self.judge(run)[0]["no_effect_after_revocation"])
         self.witness(self.without_effect, signed=False, run=run)
         self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["sink_head_not_signed"]}, self.judge(run)[0]["no_effect_after_revocation"])
 
@@ -263,8 +264,9 @@ class Gaps(unittest.TestCase):
     def test_a_head_signed_before_the_last_rows_covers_only_what_it_signs(self):
         run = sign_head(self.folder(RUN_C), n=906)  # the anchor row; the heartbeat after it isn't covered
         self.assertEqual(["sink_not_shown_live_across_revocation"], self.judge(run)[0]["no_effect_after_revocation"]["findings"])
-        run = sign_head(self.witness(self.with_effect), n=906)  # an effect after the head still counts
-        self.assertEqual(CONTRADICTED, self.judge(run)[0]["no_effect_after_revocation"]["status"])
+        run = sign_head(self.witness(self.with_effect), n=906)  # an effect after the head: nobody signed it
+        self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["effect_outside_signed_head", "sink_not_shown_live_across_revocation"]},
+                         self.judge(run)[0]["no_effect_after_revocation"])
 
     def test_the_result_says_how_long_after_t_the_head_was_signed(self):
         # T is 19:36:45.766 on 17 December. A head signed days later still counts, but not in silence.

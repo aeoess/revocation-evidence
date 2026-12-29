@@ -17,6 +17,8 @@ Run c (17 December 2026), regenerated the same way:
 - `2026-12-17-c.reader-d86e423.json`: the reader as published with the run.
 - `2026-12-17-c.reader-92d1260.json`: the reader after aeoess's review. Same results; it also reads the OpenTimestamps proofs and says where the logs end. `run.json` declares the sink's independence since 87e3d8a, and `ots/` was added after the run; the other evidence files are unchanged.
 
-All three runs, the current result:
+All three runs, after that:
 
 - `*.reader-2de417b.json`: the reader after astrogilda's deletion test, at commit 2de417b. Claim 3 now needs a signed witness head, which none of the runs has.
+
+These are what the reader said at those commits, not what it says now. The current result of each run is its `expected.json`: since pull request #9 run c's claim 1 is `NOT_ESTABLISHED`, because no signed head covers its anchor row. The later readers also take keys and confirmations from the person checking.

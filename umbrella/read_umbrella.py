@@ -41,12 +41,29 @@ Neither hides a CONTRADICTED claim. The witness's key is different, because it a
 effect after T can't be ordered against the signing, so claim 3 reads effect_not_orderable instead. check.py knows nothing about keys: derived_input is what the folder says, and
 judge() here is what holds a claim back.
 
+run.json isn't signed, so it doesn't decide how far apart the clocks may be either: that's --clock-skew, in seconds, 5
+when left out. A wide one lets a witness row from before T pass, a narrow one lets an effect near T pass. What run.json
+says is only printed when it differs.
+
+Two more things run.json says decide claim 3, so the person checking has to confirm them or it isn't ESTABLISHED:
+  - --witness-agent <name>    the agent's name in the witness's rows, when it isn't its name in the phone's log
+                              (witness_agent_not_confirmed). The name given here is the one judged, whatever run.json says:
+                              pointed at another agent, the rows would show nothing against this one
+  - --sink-independent yes    that the sink sees effects without going through the access layer, after reading sink_basis
+                              (sink_independence_not_confirmed). It can't make up for a run.json that doesn't say so
+Neither finding hides a CONTRADICTED claim.
+
+The signed statement has to say what this reader takes it for: version umbrella-revocation/1, scope "all", and the
+manifest the phone's log shows in force. Otherwise claim 1 isn't established (statement_version_unknown,
+statement_scope_not_all, statement_names_another_manifest). derived_input doesn't carry that.
+
 Needs `cryptography`. Run: python3 -I read_umbrella.py <run folder> [--principal-key <file>] [--phone-key <file>]
-                                                       [--gate-key <file>] [--witness-key <file>]
+                                                       [--gate-key <file>] [--witness-key <file>] [--clock-skew <seconds>]
+                                                       [--witness-agent <name>] [--sink-independent yes]
 Each file holds one public key in base64url: SPKI for the principal's and the phone's (P-256), 32 raw bytes for the gate's
 and the witness's (Ed25519). For altru.dev they're the altru-*.txt files here. None can be inside the run folder.
 """
-import base64, binascii, datetime, hashlib, json, sys
+import base64, binascii, datetime, hashlib, json, re, sys
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -58,10 +75,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import strict_json  # noqa: E402
 from ots_proof import BadProof, read as read_ots  # noqa: E402
-from check import ESTABLISHED, NOT_ESTABLISHED, InvalidInput, _time, assess, looks_like  # noqa: E402
+from check import ESTABLISHED, MAX_SKEW_SECONDS, NOT_ESTABLISHED, InvalidInput, _time, assess, blank, looks_like  # noqa: E402
 
 ZERO = "0" * 64
 STATEMENT_FIELDS = {"v", "agent", "manifest_hash", "revoked_at", "receipt_seq", "receipt_hash", "scope"}
+STATEMENT_VERSION, STATEMENT_SCOPE = "umbrella-revocation/1", "all"  # the only ones Umbrella signs
+CLOCK_SKEW_SECONDS = 5  # unless the person checking says otherwise
 SESSION_CALLS = {"send_input", "read_session", "close_session"}  # calls into a terminal opened before (opening after T is refused)
 
 
@@ -146,23 +165,49 @@ def hold_back_time(result, facts, head_present, key_supplied):
         got = result[claim]
         out[claim] = {"status": NOT_ESTABLISHED if got["status"] == ESTABLISHED else got["status"], "findings": got["findings"] + [why]}
     effects = out["no_effect_after_revocation"]
-    if "effect_after_revocation" in effects["findings"]:  # the only thing check.py calls claim 3 CONTRADICTED for
-        found = ["effect_not_orderable" if f == "effect_after_revocation" else f for f in effects["findings"]]
+    past = ("effect_after_revocation", "effect_outside_signed_head")  # both say the effect came after the row that bounds the signing
+    if any(f in past for f in effects["findings"]):
+        found = ["effect_not_orderable" if f in past else f for f in effects["findings"]]
         out["no_effect_after_revocation"] = {"status": NOT_ESTABLISHED, "findings": list(dict.fromkeys(found))}
     return out
 
 
-def judge(folder, supplied=None, facts=None):
+def statement_findings(statement, manifests):
+    """What the signed statement says that keeps it from being a revocation of everything the agent had. `manifests`: the
+    hash the phone's log gives for the manifest in force, empty when the log shows none."""
+    st = statement if isinstance(statement, dict) else {}
+    return [why for why, wrong in (
+        ("statement_version_unknown", st.get("v") != STATEMENT_VERSION),
+        ("statement_scope_not_all", st.get("scope") != STATEMENT_SCOPE),
+        ("statement_names_another_manifest", bool(manifests) and st.get("manifest_hash") not in manifests)) if wrong]
+
+
+def hold_back_statement(result, found):
+    """`result` with claim 1 lowered when the signed statement isn't a full revocation. It only lowers."""
+    got = result["revocation_issued"]
+    return {**result, "revocation_issued": {"status": NOT_ESTABLISHED if found else got["status"], "findings": got["findings"] + found}}
+
+
+def hold_back_declared(result, found):
+    """`result` with claim 3 lowered when it rests on something run.json says and nobody checking confirmed. It only lowers."""
+    got = result["no_effect_after_revocation"]
+    return {**result, "no_effect_after_revocation": {"status": NOT_ESTABLISHED if found and got["status"] == ESTABLISHED else got["status"],
+                                                     "findings": got["findings"] + found}}
+
+
+def judge(folder, supplied=None, facts=None, skew=CLOCK_SKEW_SECONDS):
     """(result, case, notes) for one run folder. `supplied`: key texts by role (principal, phone, gate, witness), as the
-    person checking has them. This is the result to use; assess(build_case(...)) trusts the folder's own keys."""
+    person checking has them, and what they confirm: witness_agent (a name) and sink_independent (True). This is the result to use; assess(build_case(...)) trusts the folder's own keys."""
     supplied = supplied or {}
     keys = compare_keys(folder, supplied)
     facts = {} if facts is None else facts
     facts["keys"] = keys
     witness_key = supplied.get("witness")
-    case, notes = build_case(folder, facts, witness_key, keys)
+    case, notes = build_case(folder, facts, witness_key, keys, skew, supplied.get("witness_agent"))
     result = hold_back_time(assess(case), facts, (folder / "witness-head.json").exists(), witness_key is not None)
-    return hold_back(result, keys), case, notes
+    unconfirmed = ([] if facts["witness_agent_confirmed"] else ["witness_agent_not_confirmed"]) + \
+        (["sink_independence_not_confirmed"] if case["sink"]["independent_of_access_layer"] and supplied.get("sink_independent") is not True else [])
+    return hold_back(hold_back_declared(hold_back_statement(result, facts["statement"]), unconfirmed), keys), case, notes
 
 
 def receipts(path, pub_text):
@@ -470,11 +515,21 @@ def signed_revocation(signed, rev, run, principal_text):
     return facts
 
 
-def build_case(folder, facts=None, witness_key=None, keys=None):
+def declared_skew(run, skew, notes):
+    """Notes what run.json says about the clocks when it isn't what is used. Refused: a value no clocks could need."""
+    said = run.get("clock_skew_seconds", skew)
+    if type(said) not in (int, float) or not 0 <= said <= MAX_SKEW_SECONDS:
+        raise Refused(f"run.json: clock_skew_seconds must be a number from 0 to {MAX_SKEW_SECONDS}")
+    if said != skew:
+        notes.append(f"clocks are allowed to be {skew} s apart here; run.json says {said}, which nobody signed and isn't used (--clock-skew changes it)")
+
+
+def build_case(folder, facts=None, witness_key=None, keys=None, skew=CLOCK_SKEW_SECONDS, witness_agent=None):
     """(case for check.py, notes), read with the keys in the folder. It doesn't hold claims back for them: judge() does."""
     keys = keys or {}
     run = strict_json.loads((folder / "run.json").read_text())
     notes = []
+    declared_skew(run, skew, notes)
     log = receipts(folder / "receipts.jsonl", (folder / "receipt-public-key.txt").read_text())
     check_phone_kinds(log)
     agent = run["agent"]
@@ -501,17 +556,21 @@ def build_case(folder, facts=None, witness_key=None, keys=None):
     signed = [r for r in log if r["body"].get("rule") == "revocation-signed" and r["body"].get("ref") == rev["body"]["seq"]]
     revocation = {"time": t, **(signed_revocation(signed[-1], rev, run, (folder / "principal-passkey.txt").read_text())
                                 if signed else {"signed": False})}
+    manifests = {r["body"]["action"]["target"] for w, r in events if w == "granted"
+                 and r["body"]["seq"] == max((g["body"]["seq"] for v, g in events if v == "granted" and g["body"]["seq"] < rev["body"]["seq"]), default=0)}
+    statement = strict_json.loads(signed[-1]["body"].get("statement", "")) if signed else None
+    if signed and not manifests:
+        notes.append("the phone's log shows no manifest in force before the revocation, so the one the statement names wasn't compared")
+    if facts is not None:
+        facts["statement"] = statement_findings(statement, manifests) if signed else []
 
     gate_file = folder / "gate-receipts.jsonl"
     if gate_file.exists():
         gate = gate_receipts(gate_file, (folder / "gate-public-key.txt").read_text())
         if gate:
             notes.append(log_end("gate-receipts.jsonl", len(gate), hashlib.sha256(gate_file.read_bytes().splitlines()[-1]).hexdigest()))
-        manifests = {r["body"]["action"]["target"] for w, r in events if w == "granted"
-                     and r["body"]["seq"] == max((g["body"]["seq"] for v, g in events if v == "granted" and g["body"]["seq"] < rev["body"]["seq"]), default=0)}
-        if signed:
-            manifests.add(strict_json.loads(signed[-1]["body"]["statement"])["manifest_hash"])
-        attempts = gate_attempts(gate, run["gate_agent"], t, notes, manifests)
+        named = manifests | ({statement["manifest_hash"]} if signed else set())
+        attempts = gate_attempts(gate, run["gate_agent"], t, notes, named)
         notes.append("claim 2 is read from the computer's gate log; every Band call is decided there on its own, and the gate has no session that outlives a decision, so none is counted as open")
     else:
         attempts = phone_attempts(log, rev, agent, notes)
@@ -538,7 +597,7 @@ def build_case(folder, facts=None, witness_key=None, keys=None):
     latest = None
     for w in wrows:
         at = _time(w["t"], f"witness row {w['n']}.t")
-        if latest is not None and (latest - at).total_seconds() > run["clock_skew_seconds"]:
+        if latest is not None and (latest - at).total_seconds() > skew:
             raise Refused(f"witness row {w['n']}: its time runs backwards")
         latest = at if latest is None else max(latest, at)
     independent = run.get("sink_independent", False)
@@ -554,8 +613,17 @@ def build_case(folder, facts=None, witness_key=None, keys=None):
     head_n = signed_head(folder, notes, t, witness_key)
     if facts is not None:
         facts.update(anchored=anchored, t=t, anchor=min(anchor_rows, key=lambda w: w["t"]) if anchor_rows else None, head_n=head_n)
-    who = run.get("witness_agent", agent)
-    notes.append(f"the agent judged is {agent!a} in the phone's log and {who!a} in the witness's"
+    said = run.get("witness_agent", agent)
+    who = said if witness_agent is None else witness_agent
+    if who != said:
+        notes.append(f"run.json calls the agent {said!a} in the witness's rows; {who!a} is what you gave, and what is judged")
+    if head_n is not None:
+        unsigned = [str(w["n"]) for w in wrows if w["n"] > head_n and w["kind"] == "effect" and w.get("agent") == who and _time(w["t"], "t") >= _time(t, "T")]
+        if unsigned:
+            notes.append(f"the witness signed up to row {head_n}; effects after T by {who!a} at row(s) {', '.join(unsigned)} come after it, so nobody signed them: whoever holds this folder could have written them. Ask the witness for a head that covers them")
+    if facts is not None:
+        facts["witness_agent_confirmed"] = witness_agent is not None or who == agent
+    notes.append(f"the agent judged is {agent!a} in the phone's log and {who!a} in the witness's{'' if witness_agent is None else ' (the name you gave)'}"
                  + (f", {run['gate_agent']!a} at the gate" if gate_file.exists() else "")
                  + ": run.json says so, nobody signed that, and the logs don't show they are the same agent")
     others = sorted({w["agent"] for w in wrows if w["kind"] == "effect" and w.get("agent") and w["agent"] != who
@@ -563,8 +631,8 @@ def build_case(folder, facts=None, witness_key=None, keys=None):
     if others:
         notes.append(f"the witness holds effects after T under other names than {who!a}, not judged here: {', '.join(ascii(o) for o in others)}. Check that none of them is the same agent")
     case = {
-        "agent": run.get("witness_agent", agent),  # the agent's name in the sink
-        "clock_skew_seconds": run["clock_skew_seconds"],
+        "agent": who,  # the agent's name in the sink
+        "clock_skew_seconds": skew,
         "revocation": revocation,
         "attempts_after_revocation": attempts,
         "attempts_count": len(attempts),  # the logs are chained, so none is missing up to where each ends (see limits)
@@ -633,21 +701,38 @@ def time_evidence(facts, bound):
 
 
 OPTIONS = {"--principal-key": "principal", "--phone-key": "phone", "--gate-key": "gate", "--witness-key": "witness"}
+SKEW_OPTION, NAME_OPTION, SINK_OPTION = "--clock-skew", "--witness-agent", "--sink-independent"
+OTHER_OPTIONS = {SKEW_OPTION: "<seconds>", NAME_OPTION: "<name>", SINK_OPTION: "yes"}
 
 
 def main(argv):
     names = argv[2::2]
-    if len(argv) < 2 or len(argv) % 2 or argv[1].startswith("--") or len(set(names)) != len(names) or any(n not in OPTIONS for n in names):
-        raise SystemExit("usage: read_umbrella.py <run folder> " + " ".join(f"[{o} <file>]" for o in OPTIONS))
+    if len(argv) < 2 or len(argv) % 2 or argv[1].startswith("--") or len(set(names)) != len(names) or any(n not in {**OPTIONS, **OTHER_OPTIONS} for n in names):
+        raise SystemExit("usage: read_umbrella.py <run folder> " + " ".join(f"[{o} <file>]" for o in OPTIONS) + "".join(f" [{o} {v}]" for o, v in OTHER_OPTIONS.items()))
     folder = Path(argv[1])
     try:
-        supplied = {}
+        supplied, skew = {}, CLOCK_SKEW_SECONDS
         for name, file in zip(names, argv[3::2]):
+            if name == SKEW_OPTION:
+                if not re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,3})?", file) or float(file) > MAX_SKEW_SECONDS:
+                    raise Refused(f"{SKEW_OPTION} must be a number of seconds from 0 to {MAX_SKEW_SECONDS}")
+                skew = float(file) if "." in file else int(file)
+                continue
+            if name == NAME_OPTION:
+                if blank(file):
+                    raise Refused(f"{NAME_OPTION} must be the agent's name in the witness's rows")
+                supplied["witness_agent"] = file
+                continue
+            if name == SINK_OPTION:
+                if file != "yes":
+                    raise Refused(f"{SINK_OPTION} takes only yes: leave it out when you can't confirm it")
+                supplied["sink_independent"] = True
+                continue
             if folder.resolve() in Path(file).resolve().parents:
                 raise Refused(f"the {OPTIONS[name]} key is inside the run folder: use a copy from somewhere else")
             supplied[OPTIONS[name]] = Path(file).read_text()
         facts = {}
-        result, case, notes = judge(folder, supplied, facts)
+        result, case, notes = judge(folder, supplied, facts, skew)
         bound = bitcoin_bound(folder, facts["anchored"], facts["t"])
         times = time_evidence(facts, bound)
     except (Refused, InvalidInput) as e:
@@ -664,7 +749,7 @@ def main(argv):
     witness = "no signed head" if not (folder / "witness-head.json").exists() else MATCH if "witness" in supplied else NOT_SUPPLIED
     print(json.dumps({"result": result, "keys": {**facts["keys"], "witness": witness}, "time_evidence": times, **extra, "derived_input": case, "limits": notes + [
         "the receipts are signed by the enforcement point itself (the phone), not by an independent party",
-        "times come from the phone's clock and the witness server's clock; clock_skew_seconds bounds what is judged near T",
+        "times come from the phone's clock and the witness server's clock; clock_skew_seconds (--clock-skew, not run.json) bounds what is judged near T",
         "T is the phone's own claim; an anchor row bounds the signing from above only, and only against the phone, not the witness's operator",
         "the witness runs on altru.dev: independent of the phone, not of its operator",
     ]}, indent=1, ensure_ascii=False))

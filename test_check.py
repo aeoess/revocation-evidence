@@ -143,7 +143,10 @@ class FixtureTest(unittest.TestCase):
         # further than the head, and the head has to cover a row after the revocation.
         base = copy.deepcopy(next(c for c in CASES if c["id"] == "R0-positive-control")["input"])
         base["sink"]["rows"].append({"n": 4, "time": "2026-12-10T23:33:00.000Z", "kind": "effect", "agent": "agent-a"})
-        self.assertEqual(CONTRADICTED, assess(base)["no_effect_after_revocation"]["status"])
+        self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["effect_outside_signed_head"]}, assess(base)["no_effect_after_revocation"])
+        base["sink"]["head"]["n"] = 4  # once the head covers it, it contradicts the claim
+        self.assertEqual({"status": CONTRADICTED, "findings": ["effect_after_revocation"]}, assess(base)["no_effect_after_revocation"])
+        base["sink"]["head"]["n"] = 3
         base["sink"]["rows"].pop()
         self.assertEqual(ESTABLISHED, assess(base)["no_effect_after_revocation"]["status"])
 
