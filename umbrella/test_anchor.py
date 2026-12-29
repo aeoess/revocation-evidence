@@ -101,7 +101,7 @@ class Anchor(unittest.TestCase):
                                       "agent": json.loads((run / "run.json").read_text())["witness_agent"],
                                       "action": "made up", "prev": sha(rows[-1]["line"].encode())})})
         (run / "witness.json").write_text(json.dumps({"rows": rows, "head": {"n": last["n"] + 1, "hash": sha(rows[-1]["line"].encode())}}))
-        self.assertEqual(CONTRADICTED, assess(build_case(run)[0])[NO_EFFECT]["status"])  # what it read as before
+        self.assertIn("effect_outside_signed_head", assess(build_case(run)[0])[NO_EFFECT]["findings"])  # check.py takes the row's time as given
         self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["effect_not_orderable", "sink_head_not_signed"]},
                          judge(run, own_keys(RUN_C))[0][NO_EFFECT])
 
@@ -111,6 +111,26 @@ class Anchor(unittest.TestCase):
         self.assertEqual(NOT_ESTABLISHED, got["status"])
         self.assertIn("effect_not_orderable", got["findings"])
         self.assertIn(NO_HEAD, got["findings"])
+
+    # pipavlo82's pair (pull request #10): the same five rows, only the last signed one moves
+    def test_an_effect_past_the_signed_head_is_reported_apart_and_doesnt_contradict(self):
+        run, keys = self.rewrite(R5, lambda rows: rows, head=3)  # the anchor is row 3, the effect row 4
+        got, _, notes = judge(run, keys)
+        self.assertEqual({"status": ESTABLISHED, "findings": []}, got[ISSUED])
+        self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["effect_outside_signed_head", "sink_not_shown_live_across_revocation"]}, got[NO_EFFECT])
+        self.assertTrue(any("signed up to row 3" in n and "at row(s) 4 " in n for n in notes))
+
+    def test_once_the_head_covers_the_effect_it_contradicts_with_the_last_row_unsigned(self):
+        run, keys = self.rewrite(R5, lambda rows: rows, head=4)  # the heartbeat in row 5 isn't signed
+        got, _, notes = judge(run, keys)
+        self.assertEqual(CONTRADICTED, got[NO_EFFECT]["status"])
+        self.assertIn("effect_after_revocation", got[NO_EFFECT]["findings"])
+        self.assertFalse(any("nobody signed them" in n for n in notes))
+
+    def test_an_effect_past_the_head_never_lets_the_claim_pass(self):
+        # Row 5 shows the witness live after the signing; the effect comes after it, past the head.
+        run, keys = self.rewrite(R5, lambda rows: rows[:3] + [rows[4], {**rows[3], "t": "2026-12-10T23:34:00.000Z"}], head=4)
+        self.assertEqual({"status": NOT_ESTABLISHED, "findings": ["effect_outside_signed_head"]}, judge(run, keys)[0][NO_EFFECT])
 
     def test_run_c_has_no_signed_head_so_its_row_906_isnt_enough(self):
         self.assertEqual({"status": NOT_ESTABLISHED, "findings": [NO_HEAD]}, judge(RUN_C, own_keys(RUN_C))[0][ISSUED])

@@ -62,8 +62,9 @@ class Keys(unittest.TestCase):
         self.assertIn("nobody supplied the witness's key", " ".join(build_case(run)[1]))
         self.assertNotIn("nobody supplied", " ".join(build_case(run, witness_key=KEY)[1]))
 
-    def test_an_effect_still_counts_without_the_key(self):
-        self.assertEqual(CONTRADICTED, self.claim3(SAMPLES / "r5-effect-after-revocation")["status"])
+    def test_an_effect_still_shows_without_the_key_but_nobody_checked_its_row(self):
+        got = self.claim3(SAMPLES / "r5-effect-after-revocation")
+        self.assertEqual((NOT_ESTABLISHED, True), (got["status"], "effect_outside_signed_head" in got["findings"]))
 
     def test_without_the_key_a_head_that_doesnt_fit_its_folder_is_still_refused(self):
         run = self.copy(SAMPLES / "r0-signed-and-enforced")

@@ -165,8 +165,9 @@ def hold_back_time(result, facts, head_present, key_supplied):
         got = result[claim]
         out[claim] = {"status": NOT_ESTABLISHED if got["status"] == ESTABLISHED else got["status"], "findings": got["findings"] + [why]}
     effects = out["no_effect_after_revocation"]
-    if "effect_after_revocation" in effects["findings"]:  # the only thing check.py calls claim 3 CONTRADICTED for
-        found = ["effect_not_orderable" if f == "effect_after_revocation" else f for f in effects["findings"]]
+    past = ("effect_after_revocation", "effect_outside_signed_head")  # both say the effect came after the row that bounds the signing
+    if any(f in past for f in effects["findings"]):
+        found = ["effect_not_orderable" if f in past else f for f in effects["findings"]]
         out["no_effect_after_revocation"] = {"status": NOT_ESTABLISHED, "findings": list(dict.fromkeys(found))}
     return out
 
@@ -616,6 +617,10 @@ def build_case(folder, facts=None, witness_key=None, keys=None, skew=CLOCK_SKEW_
     who = said if witness_agent is None else witness_agent
     if who != said:
         notes.append(f"run.json calls the agent {said!a} in the witness's rows; {who!a} is what you gave, and what is judged")
+    if head_n is not None:
+        unsigned = [str(w["n"]) for w in wrows if w["n"] > head_n and w["kind"] == "effect" and w.get("agent") == who and _time(w["t"], "t") >= _time(t, "T")]
+        if unsigned:
+            notes.append(f"the witness signed up to row {head_n}; effects after T by {who!a} at row(s) {', '.join(unsigned)} come after it, so nobody signed them: whoever holds this folder could have written them. Ask the witness for a head that covers them")
     if facts is not None:
         facts["witness_agent_confirmed"] = witness_agent is not None or who == agent
     notes.append(f"the agent judged is {agent!a} in the phone's log and {who!a} in the witness's{'' if witness_agent is None else ' (the name you gave)'}"
