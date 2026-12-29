@@ -43,7 +43,7 @@ class FixtureTest(unittest.TestCase):
                 elif c["id"] == "R13-no-effect-seen-but-signing-not-bounded":
                     # Two claims need to know when it was signed: the revocation itself, and silence after it.
                     self.assertEqual(["revocation_issued", "no_effect_after_revocation"], changed)
-                elif c["id"] == "R14-witnessed-before-stated-time":
+                elif c["id"] in ("R14-witnessed-before-stated-time", "R26-witness-time-from-another-record"):
                     # The same two again: a T the witness contradicts can't place the signing or the sink's rows.
                     self.assertEqual(["revocation_issued", "no_effect_after_revocation"], changed)
                 else:
@@ -104,7 +104,7 @@ class FixtureTest(unittest.TestCase):
                 got = assess(case)["no_effect_after_revocation"]
                 self.assertEqual(NOT_ESTABLISHED, got["status"])
                 self.assertIn("sink_not_shown_live_across_revocation", got["findings"])
-        self.assertEqual(29, judged)
+        self.assertEqual(30, judged)
 
     def test_deleting_anything_never_raises_a_claim(self):
         # astrogilda's test (agent-evidence-vectors#352): take out each member and list element of every input, one at
@@ -267,6 +267,18 @@ class SeveralRecordsTest(unittest.TestCase):
         case["sink"]["rows"][0]["time"] = "2026-12-10T22:59:00.000Z"
         got = assess(case)
         self.assertEqual([ESTABLISHED] * 3, [got[c]["status"] for c in CLAIMS])
+
+    def test_a_witness_time_before_its_own_t_doesnt_bound_another_record(self):
+        early = {"time": "2026-12-10T23:30:20.000Z", "witnessed_at": "2026-12-10T23:30:00.000Z"}
+        unwitnessed = {"time": "2026-12-10T23:29:50.000Z", "time_witnessed": False}
+        fitting = {"signature_valid": True, "time_fits_chain_and_key": None, "witnessed_at": "2026-12-10T23:30:10.000Z"}
+        for records in ((early,), (unwitnessed,), (early, unwitnessed), (unwitnessed, early)):
+            with self.subTest(len(records)):
+                self.assertEqual(NOT_ESTABLISHED, assess(self.case(*records))["no_effect_after_revocation"]["status"])
+        # Another record's own witness time still bounds that record, whatever the early one says.
+        alone, both = (assess(self.case(*r))["no_effect_after_revocation"] for r in ((fitting,), (early, fitting)))
+        self.assertEqual({"status": ESTABLISHED, "findings": []}, alone)
+        self.assertEqual(alone, both)
 
     def test_records_that_each_lack_something_dont_add_up(self):
         got = assess(self.case({"signer_is_principal": False}, {"signature_valid": False}))["revocation_issued"]

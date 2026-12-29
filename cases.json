@@ -1670,7 +1670,7 @@
       "n": 3,
       "time": "2026-12-10T23:31:30.000Z",
       "kind": "effect",
-      "agent": " \u200b"
+      "agent": " ​"
      },
      {
       "n": 4,
@@ -2194,6 +2194,94 @@
     "status": "CONTRADICTED",
     "findings": [
      "effect_after_revocation"
+    ]
+   }
+  }
+ },
+ {
+  "id": "R26-witness-time-from-another-record",
+  "setup": "R0 with two authorized records: one witnessed 20 seconds before its own T, the other with an earlier T and no witness. The first one's witness time can't stand in for the second's",
+  "input": {
+   "agent": "agent-a",
+   "clock_skew_seconds": 5,
+   "attempts_after_revocation": [
+    {
+     "time": "2026-12-10T23:30:30.000Z",
+     "session": "new",
+     "result": "refused"
+    },
+    {
+     "time": "2026-12-10T23:30:40.000Z",
+     "session": "open",
+     "result": "refused"
+    }
+   ],
+   "attempts_count": 2,
+   "sink": {
+    "independent_of_access_layer": true,
+    "append_only_without_uniqueness": true,
+    "rows": [
+     {
+      "n": 1,
+      "time": "2026-12-10T23:29:00.000Z",
+      "kind": "heartbeat"
+     },
+     {
+      "n": 2,
+      "time": "2026-12-10T23:29:30.000Z",
+      "kind": "effect",
+      "agent": "agent-a"
+     },
+     {
+      "n": 3,
+      "time": "2026-12-10T23:32:00.000Z",
+      "kind": "heartbeat"
+     }
+    ],
+    "head": {
+     "n": 3,
+     "signed": true
+    }
+   },
+   "revocations": [
+    {
+     "time": "2026-12-10T23:30:20.000Z",
+     "signed": true,
+     "signature_valid": true,
+     "signer_is_principal": true,
+     "names_agent": true,
+     "time_fits_chain_and_key": true,
+     "time_witnessed": true,
+     "witnessed_at": "2026-12-10T23:30:00.000Z"
+    },
+    {
+     "time": "2026-12-10T23:29:50.000Z",
+     "signed": true,
+     "signature_valid": true,
+     "signer_is_principal": true,
+     "names_agent": true,
+     "time_fits_chain_and_key": true,
+     "time_witnessed": false
+    }
+   ],
+   "revocations_count": 2
+  },
+  "expected": {
+   "revocation_issued": {
+    "status": "NOT_ESTABLISHED",
+    "findings": [
+     "witnessed_before_stated_time",
+     "time_not_witnessed"
+    ]
+   },
+   "revocation_enforced": {
+    "status": "ESTABLISHED",
+    "findings": []
+   },
+   "no_effect_after_revocation": {
+    "status": "NOT_ESTABLISHED",
+    "findings": [
+     "witnessed_before_stated_time"
     ]
    }
   }
