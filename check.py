@@ -22,7 +22,7 @@ Whether T fits the chain and the key can be unresolved (time_fits_chain_and_key 
 finding isn't statement_backdated. A case can hold several records (`revocations`, with their count). One that establishes
 claim 1 is enough, and what is wrong with the others is still a finding (other_record_...). Claims 2 and 3 are then measured
 from the earliest T and the earliest witnessed_at among the records that establish claim 1, or else among the authorized ones, or else all.
-A witnessed_at earlier than its own record's T by more than the skew isn't used when another record has one that fits. When none fits, claim 3 isn't established (R26).
+A witnessed_at earlier than its own record's T by more than the skew isn't used when another record has one that fits. When none fits, claim 3 isn't established (R26), and effects are ordered from the later of that record's T plus the skew and its witnessed_at (R27).
 In the last two cases of that choice claims 2 and 3 describe what was observed after a stated time. They aren't evidence that an authorized revocation occurred.
 The declared count of records catches a list whose length differs from it. Whether the count itself is right isn't checked here, so it
 doesn't show that the records are complete.
@@ -182,11 +182,13 @@ def assess(case):
     # Claims 2 and 3 count from the earliest T, and from the earliest time one of these records is known to have existed.
     # A witness time earlier than its own record's T means one of the two is wrong, so it can't bound another record's
     # signing either (R26). Only when there is no other witness time is it kept, and then claim 3 isn't established.
+    # Then the later of its T, plus the skew, and the witness time is used: an effect that record alone couldn't place
+    # after its own T isn't placed after it by another record (R27).
     t = min(r[2] for r in judged)
     witnessed = [r for r in judged if r[3] is not None]
     fitting = [r[3] for r in witnessed if r[3] >= r[2] - skew]
     witnessed_early = bool(witnessed) and not fitting
-    witnessed_at = min(fitting or [r[3] for r in witnessed], default=None)
+    witnessed_at = min(fitting or [max(r[2] + skew, r[3]) for r in witnessed], default=None)
 
     # Claim 2: what the access layer did with the agent's attempts after T.
     attempts = case.get("attempts_after_revocation")

@@ -43,7 +43,8 @@ class FixtureTest(unittest.TestCase):
                 elif c["id"] == "R13-no-effect-seen-but-signing-not-bounded":
                     # Two claims need to know when it was signed: the revocation itself, and silence after it.
                     self.assertEqual(["revocation_issued", "no_effect_after_revocation"], changed)
-                elif c["id"] in ("R14-witnessed-before-stated-time", "R26-witness-time-from-another-record"):
+                elif c["id"] in ("R14-witnessed-before-stated-time", "R26-witness-time-from-another-record",
+                                 "R27-effect-before-the-witnessed-records-own-time"):
                     # The same two again: a T the witness contradicts can't place the signing or the sink's rows.
                     self.assertEqual(["revocation_issued", "no_effect_after_revocation"], changed)
                 else:
@@ -104,7 +105,7 @@ class FixtureTest(unittest.TestCase):
                 got = assess(case)["no_effect_after_revocation"]
                 self.assertEqual(NOT_ESTABLISHED, got["status"])
                 self.assertIn("sink_not_shown_live_across_revocation", got["findings"])
-        self.assertEqual(30, judged)
+        self.assertEqual(31, judged)
 
     def test_deleting_anything_never_raises_a_claim(self):
         # astrogilda's test (agent-evidence-vectors#352): take out each member and list element of every input, one at
