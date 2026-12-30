@@ -44,8 +44,9 @@ class FixtureTest(unittest.TestCase):
                     # Two claims need to know when it was signed: the revocation itself, and silence after it.
                     self.assertEqual(["revocation_issued", "no_effect_after_revocation"], changed)
                 elif c["id"] in ("R14-witnessed-before-stated-time", "R26-witness-time-from-another-record",
-                                 "R27-effect-before-the-witnessed-records-own-time"):
-                    # The same two again: a T the witness contradicts can't place the signing or the sink's rows.
+                                 "R27-effect-before-the-witnessed-records-own-time",
+                                 "R28-last-sink-row-within-the-witnessed-records-skew", "R29-effect-within-the-witnessed-records-skew"):
+                    # The same two again: a T the witness contradicts, or precedes within the skew, can't place the signing or the sink's rows.
                     self.assertEqual(["revocation_issued", "no_effect_after_revocation"], changed)
                 else:
                     self.assertEqual(1, len(changed), changed)
@@ -105,7 +106,7 @@ class FixtureTest(unittest.TestCase):
                 got = assess(case)["no_effect_after_revocation"]
                 self.assertEqual(NOT_ESTABLISHED, got["status"])
                 self.assertIn("sink_not_shown_live_across_revocation", got["findings"])
-        self.assertEqual(31, judged)
+        self.assertEqual(33, judged)
 
     def test_deleting_anything_never_raises_a_claim(self):
         # astrogilda's test (agent-evidence-vectors#352): take out each member and list element of every input, one at
@@ -280,6 +281,16 @@ class SeveralRecordsTest(unittest.TestCase):
         alone, both = (assess(self.case(*r))["no_effect_after_revocation"] for r in ((fitting,), (early, fitting)))
         self.assertEqual({"status": ESTABLISHED, "findings": []}, alone)
         self.assertEqual(alone, both)
+
+    def test_two_records_never_give_a_claim_3_that_neither_gives_alone(self):
+        for case_id in ("R28-last-sink-row-within-the-witnessed-records-skew", "R29-effect-within-the-witnessed-records-skew"):
+            both = next(c for c in CASES if c["id"] == case_id)["input"]
+            for records in ([0], [1], [0, 1], [1, 0]):
+                case = copy.deepcopy(both)
+                case["revocations"] = [case["revocations"][i] for i in records]
+                case["revocations_count"] = len(records)
+                with self.subTest(case_id, records=records):
+                    self.assertEqual(NOT_ESTABLISHED, assess(case)["no_effect_after_revocation"]["status"])
 
     def test_records_that_each_lack_something_dont_add_up(self):
         got = assess(self.case({"signer_is_principal": False}, {"signature_valid": False}))["revocation_issued"]

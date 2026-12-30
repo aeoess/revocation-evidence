@@ -2382,6 +2382,188 @@
   }
  },
  {
+  "id": "R28-last-sink-row-within-the-witnessed-records-skew",
+  "setup": "R0 with two authorized records: one has an earlier T and no witness, the other was witnessed 5 seconds before its own T, within the skew, and its time isn't resolved against the chain and key. The sink's last row is before that record's T plus the skew, so the sink isn't shown live past the signing",
+  "input": {
+   "agent": "agent-a",
+   "clock_skew_seconds": 5,
+   "attempts_after_revocation": [
+    {
+     "time": "2026-12-10T23:30:30.000Z",
+     "session": "new",
+     "result": "refused"
+    },
+    {
+     "time": "2026-12-10T23:30:40.000Z",
+     "session": "open",
+     "result": "refused"
+    }
+   ],
+   "attempts_count": 2,
+   "sink": {
+    "independent_of_access_layer": true,
+    "append_only_without_uniqueness": true,
+    "rows": [
+     {
+      "n": 1,
+      "time": "2026-12-10T23:29:00.000Z",
+      "kind": "heartbeat"
+     },
+     {
+      "n": 2,
+      "time": "2026-12-10T23:29:30.000Z",
+      "kind": "effect",
+      "agent": "agent-a"
+     },
+     {
+      "n": 3,
+      "time": "2026-12-10T23:30:02.000Z",
+      "kind": "heartbeat"
+     }
+    ],
+    "head": {
+     "n": 3,
+     "signed": true
+    }
+   },
+   "revocations": [
+    {
+     "time": "2026-12-10T23:29:40.000Z",
+     "signed": true,
+     "signature_valid": true,
+     "signer_is_principal": true,
+     "names_agent": true,
+     "time_fits_chain_and_key": true,
+     "time_witnessed": false
+    },
+    {
+     "time": "2026-12-10T23:30:00.000Z",
+     "signed": true,
+     "signature_valid": true,
+     "signer_is_principal": true,
+     "names_agent": true,
+     "time_fits_chain_and_key": null,
+     "time_witnessed": true,
+     "witnessed_at": "2026-12-10T23:29:55.000Z"
+    }
+   ],
+   "revocations_count": 2
+  },
+  "expected": {
+   "revocation_issued": {
+    "status": "NOT_ESTABLISHED",
+    "findings": [
+     "time_not_witnessed",
+     "time_fit_unresolved"
+    ]
+   },
+   "revocation_enforced": {
+    "status": "ESTABLISHED",
+    "findings": []
+   },
+   "no_effect_after_revocation": {
+    "status": "NOT_ESTABLISHED",
+    "findings": [
+     "sink_not_shown_live_across_revocation"
+    ]
+   }
+  }
+ },
+ {
+  "id": "R29-effect-within-the-witnessed-records-skew",
+  "setup": "R28's records with an effect 3 seconds after the witnessed record's T, within the skew, and a later heartbeat. That record alone can't place the effect after its T, so the other record can't either",
+  "input": {
+   "agent": "agent-a",
+   "clock_skew_seconds": 5,
+   "attempts_after_revocation": [
+    {
+     "time": "2026-12-10T23:30:30.000Z",
+     "session": "new",
+     "result": "refused"
+    },
+    {
+     "time": "2026-12-10T23:30:40.000Z",
+     "session": "open",
+     "result": "refused"
+    }
+   ],
+   "attempts_count": 2,
+   "sink": {
+    "independent_of_access_layer": true,
+    "append_only_without_uniqueness": true,
+    "rows": [
+     {
+      "n": 1,
+      "time": "2026-12-10T23:29:00.000Z",
+      "kind": "heartbeat"
+     },
+     {
+      "n": 2,
+      "time": "2026-12-10T23:29:30.000Z",
+      "kind": "effect",
+      "agent": "agent-a"
+     },
+     {
+      "n": 3,
+      "time": "2026-12-10T23:30:03.000Z",
+      "kind": "effect",
+      "agent": "agent-a"
+     },
+     {
+      "n": 4,
+      "time": "2026-12-10T23:32:00.000Z",
+      "kind": "heartbeat"
+     }
+    ],
+    "head": {
+     "n": 4,
+     "signed": true
+    }
+   },
+   "revocations": [
+    {
+     "time": "2026-12-10T23:29:40.000Z",
+     "signed": true,
+     "signature_valid": true,
+     "signer_is_principal": true,
+     "names_agent": true,
+     "time_fits_chain_and_key": true,
+     "time_witnessed": false
+    },
+    {
+     "time": "2026-12-10T23:30:00.000Z",
+     "signed": true,
+     "signature_valid": true,
+     "signer_is_principal": true,
+     "names_agent": true,
+     "time_fits_chain_and_key": null,
+     "time_witnessed": true,
+     "witnessed_at": "2026-12-10T23:29:55.000Z"
+    }
+   ],
+   "revocations_count": 2
+  },
+  "expected": {
+   "revocation_issued": {
+    "status": "NOT_ESTABLISHED",
+    "findings": [
+     "time_not_witnessed",
+     "time_fit_unresolved"
+    ]
+   },
+   "revocation_enforced": {
+    "status": "ESTABLISHED",
+    "findings": []
+   },
+   "no_effect_after_revocation": {
+    "status": "NOT_ESTABLISHED",
+    "findings": [
+     "effect_not_orderable"
+    ]
+   }
+  }
+ },
+ {
   "id": "X1-missing-sink",
   "setup": "the sink is missing: the case can't be judged",
   "input": {

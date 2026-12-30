@@ -182,13 +182,14 @@ def assess(case):
     # Claims 2 and 3 count from the earliest T, and from the earliest time one of these records is known to have existed.
     # A witness time earlier than its own record's T means one of the two is wrong, so it can't bound another record's
     # signing either (R26). Only when there is no other witness time is it kept, and then claim 3 isn't established.
-    # Then the later of its T, plus the skew, and the witness time is used: an effect that record alone couldn't place
-    # after its own T isn't placed after it by another record (R27).
+    # Either way the later of its T, plus the skew, and the witness time is used: an effect that record alone couldn't
+    # place after its own T isn't placed after it by another record (R27, R29), and a sink that record alone doesn't
+    # show live isn't shown live by another (R28).
     t = min(r[2] for r in judged)
     witnessed = [r for r in judged if r[3] is not None]
-    fitting = [r[3] for r in witnessed if r[3] >= r[2] - skew]
+    fitting = [r for r in witnessed if r[3] >= r[2] - skew]
     witnessed_early = bool(witnessed) and not fitting
-    witnessed_at = min(fitting or [max(r[2] + skew, r[3]) for r in witnessed], default=None)
+    witnessed_at = min((max(r[2] + skew, r[3]) for r in fitting or witnessed), default=None)
 
     # Claim 2: what the access layer did with the agent's attempts after T.
     attempts = case.get("attempts_after_revocation")
